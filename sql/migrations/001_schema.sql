@@ -101,6 +101,22 @@ RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
     SELECT state IN ('paid', 'paying') OR (state = 'reserved' AND deadline > moment)
 $$;
 
+CREATE VIEW availability AS
+SELECT cc.*, cc.quota - coalesce((
+    SELECT sum(o.quantity) FROM ticket_order o WHERE o.concert_id=cc.concert_id
+    AND o.category_id=cc.category_id AND occupies_quota(o.status, o.reserved_until, statement_timestamp())
+),0) AS available FROM concert_category cc;
+
+CREATE VIEW sales AS
+SELECT p.*, o.concert_id, o.category_id, o.customer_id,
+    (SELECT count(*) FROM ticket t WHERE t.order_id=p.order_id) AS tickets
+FROM payment p JOIN ticket_order o ON o.id=p.order_id;
+
+CREATE MATERIALIZED VIEW concert_totals AS
+SELECT c.id,c.title,coalesce(sum(s.tickets),0)::bigint AS tickets,
+       coalesce(sum(s.amount),0)::bigint AS amount
+FROM concert c LEFT JOIN sales s ON s.concert_id=c.id GROUP BY c.id;
+
 CREATE FUNCTION reserve(cid integer, cat integer, n integer, buyer text, mail text)
 RETURNS ticket_order LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE

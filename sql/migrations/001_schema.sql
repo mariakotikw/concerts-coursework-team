@@ -95,3 +95,39 @@ BEGIN
 END $$;
 CREATE TRIGGER check_concert BEFORE UPDATE ON concert FOR EACH ROW EXECUTE FUNCTION guard_concert();
 
+-- Пока исход платежа неизвестен, место нельзя предложить второму покупателю.
+CREATE FUNCTION occupies_quota(state text, deadline timestamptz, moment timestamptz)
+RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
+    SELECT state IN ('paid', 'paying') OR (state = 'reserved' AND deadline > moment)
+$$;
+
+CREATE FUNCTION reserve(cid integer, cat integer, n integer, buyer text, mail text)
+RETURNS ticket_order LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+DECLARE
+    pair concert_category;
+    starts timestamptz;
+    moment timestamptz;
+    used bigint;
+    buyer_id integer;
+    result ticket_order;
+BEGIN
+    SELECT * INTO pair FROM concert_category WHERE concert_id=cid AND category_id=cat FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Неизвестная категория концерта' USING ERRCODE='22023';
+    END IF;
+    -- Время и остаток проверяем после ожидания блокировки.
+    moment := clock_timestamp();
+    SELECT starts_at INTO starts FROM concert WHERE id=cid;
+    SELECT coalesce(sum(quantity),0) INTO used FROM ticket_order
+    WHERE concert_id=cid AND category_id=cat AND
+      occupies_quota(status, reserved_until, moment);
+    IF starts <= moment OR pair.quota - used < n THEN
+        RAISE EXCEPTION 'Продажа недоступна';
+    END IF;
+    INSERT INTO customer(name,email) VALUES(buyer,mail) RETURNING id INTO buyer_id;
+    INSERT INTO ticket_order(customer_id,concert_id,category_id,quantity,agreed_price,reserved_until,status)
+    VALUES(buyer_id,cid,cat,n,pair.price,least(starts,moment+interval '15 minutes'),'reserved')
+    RETURNING * INTO result;
+    RETURN result;
+END $$;
+

@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Концерты · Билетная касса</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <header>
+      <a href="/">Билетная касса</a>
+      <button id="adminNav">Организатору</button>
+    </header>
+    <main>
+      <p id="message" role="status"></p>
+      <section id="poster">
+        <h1>Афиша концертов</h1>
+        <form id="filters">
+          <label>С даты<input name="from" type="date" required /></label>
+          <label>По дату<input name="to" type="date" required /></label>
+          <label>Сортировка
+            <select name="sort">
+              <option value="asc">Сначала ближайшие</option>
+              <option value="desc">Сначала поздние</option>
+            </select>
+          </label>
+          <button>Показать</button>
+        </form>
+        <div id="list"></div>
+        <div class="pager">
+          <button id="prev">Назад</button>
+          <button id="next">Далее</button>
+        </div>
+      </section>
+      <section id="reserve" hidden>
+        <h1>Резерв билетов</h1>
+        <p id="choice"></p>
+        <form id="booking">
+          <label>Имя<input name="name" required maxlength="200" /></label>
+          <label>Электронная почта<input type="email" name="email" required /></label>
+          <label>Билетов<input type="number" min="1" max="100" value="1" name="quantity" required /></label>
+          <button>Зарезервировать</button>
+        </form>
+      </section>
+      <section id="order" hidden>
+        <h1>Ваш заказ</h1>
+        <div id="summary"></div>
+        <p>
+          <button id="copyLink" type="button">Скопировать ссылку</button>
+          <span id="copyStatus" role="status"></span>
+        </p>
+        <button id="refresh">Обновить статус</button>
+        <button id="start">Перейти к оплате</button>
+      </section>
+      <section id="admin" hidden>
+        <h1>Кабинет организатора</h1>
+        <form id="login">
+          <label>Пароль<input name="password" type="password" required /></label>
+          <button>Войти</button>
+        </form>
+        <div id="office" hidden>
+          <h2>Каталог</h2>
+          <form id="editor">
+            <label>Справочник
+              <select id="entity">
+                <option value="venue">Площадки</option>
+                <option value="concert">Концерты</option>
+                <option value="ticket_category">Категории</option>
+                <option value="concert_category">Категории концерта</option>
+              </select>
+            </label>
+            <label>Действие
+              <select id="action">
+                <option value="create">Создать</option>
+                <option value="update">Изменить</option>
+                <option value="delete">Удалить</option>
+              </select>
+            </label>
+            <div id="fields"></div>
+            <button>Сохранить</button>
+          </form>
+          <form id="catalogFilters">
+            <label>Поиск по названию или номеру<input name="search" maxlength="200" /></label>
+            <label>Сортировка
+              <select name="sort">
+                <option value="asc">По возрастанию</option>
+                <option value="desc">По убыванию</option>
+              </select>
+            </label>
+            <button>Показать</button>
+          </form>
+          <div id="catalogRows"></div>
+          <div class="pager">
+            <button id="catPrev">Назад</button>
+            <button id="catNext">Далее</button>
+          </div>
+          <h2>Отчёты</h2>
+          <form id="reports">
+            <label>С даты<input name="from" type="date" required /></label>
+            <label>По дату<input name="to" type="date" required /></label>
+            <label>Отчёт
+              <select name="report">
+                <option value="sales">Продажи за период</option>
+                <option value="daily">Динамика выручки</option>
+                <option value="ranking">Категории по выручке</option>
+                <option value="unsold">Категории без продаж (по дате концерта)</option>
+                <option value="multi">Концерты с несколькими групповыми заказами</option>
+                <option value="venues">Продажи площадок</option>
+                <option value="active_reservations">Категории с активными резервами (по сроку)</option>
+                <option value="demand">Занятость квоты (по дате концерта)</option>
+              </select>
+            </label>
+            <button>Рассчитать</button>
+          </form>
+          <div id="reportRows"></div>
+        </div>
+      </section>
+    </main>
+    <script src="/static/app.js"></script>
+  </body>
+</html>

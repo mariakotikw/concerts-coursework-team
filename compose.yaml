@@ -1,0 +1,58 @@
+name: concert_tickets
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: concerts
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes: [database:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U postgres -d concerts"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  setup:
+    build: .
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      PGHOST: db
+      PGUSER: postgres
+      PGDATABASE: concerts
+      PGPASSWORD: ${POSTGRES_PASSWORD:?}
+      APP_PASSWORD: ${APP_PASSWORD:?}
+    command: python -m scripts.migrate
+  provider:
+    build: .
+    environment:
+      PROVIDER_FILE: /data/sessions.sqlite
+      PROVIDER_KEY: ${PROVIDER_KEY:?}
+      CA_FILE: /tls/cert.pem
+      CHECKOUT_URL: https://127.0.0.1:8444
+      SHOP_URL: https://localhost:8443
+      CALLBACK_URL: https://web:8443/payments/callback
+    volumes: [provider_data:/data, "./.local:/tls:ro"]
+    ports: ["127.0.0.1:8444:8001"]
+    command: uvicorn simulator.provider:app --host 0.0.0.0 --port 8001 --ssl-keyfile /tls/key.pem --ssl-certfile /tls/cert.pem --no-access-log
+  web:
+    build: .
+    depends_on:
+      setup: {condition: service_completed_successfully}
+      provider: {condition: service_started}
+    environment:
+      PGHOST: db
+      PGUSER: ticket_app
+      PGDATABASE: concerts
+      PGPASSWORD: ${APP_PASSWORD:?}
+      SIGNING_KEY: ${SIGNING_KEY:?}
+      ADMIN_HASH: ${ADMIN_HASH:?}
+      PROVIDER_KEY: ${PROVIDER_KEY:?}
+      PROVIDER_URL: https://provider:8001
+      CA_FILE: /tls/cert.pem
+    volumes: ["./.local:/tls:ro"]
+    ports: ["127.0.0.1:8443:8443"]
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8443 --ssl-keyfile /tls/key.pem --ssl-certfile /tls/cert.pem --no-access-log
+volumes:
+  database:
+  provider_data:

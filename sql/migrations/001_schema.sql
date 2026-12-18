@@ -131,3 +131,56 @@ BEGIN
     RETURN result;
 END $$;
 
+-- Один порядок блокировок для начала оплаты и её подтверждения.
+CREATE FUNCTION locked_order(oid integer) RETURNS ticket_order LANGUAGE plpgsql AS $$
+DECLARE result ticket_order;
+BEGIN
+    PERFORM 1 FROM concert_category cc JOIN ticket_order o USING(concert_id,category_id)
+    WHERE o.id=oid FOR UPDATE OF cc;
+    SELECT * INTO STRICT result FROM ticket_order WHERE id=oid FOR UPDATE;
+    RETURN result;
+END $$;
+
+CREATE FUNCTION begin_payment(oid integer) RETURNS ticket_order LANGUAGE plpgsql SECURITY DEFINER
+SET search_path=pg_catalog,public,pg_temp AS $$
+DECLARE o ticket_order := locked_order(oid);
+BEGIN
+    IF o.status='reserved' THEN
+        IF o.reserved_until <= clock_timestamp() THEN
+            RAISE EXCEPTION 'Срок резерва истёк';
+        END IF;
+        UPDATE ticket_order SET status='paying' WHERE id=oid RETURNING * INTO o;
+    END IF;
+    RETURN o;
+END $$;
+
+CREATE FUNCTION settle(oid integer, outcome text, pid text, total bigint, currency text, at_time timestamptz)
+RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+DECLARE o ticket_order := locked_order(oid);
+BEGIN
+    IF o.status = 'paid' AND outcome = 'paid' AND NOT EXISTS (
+        SELECT 1 FROM payment
+        WHERE order_id = oid AND provider_payment_id = pid AND amount = total
+          AND paid_at = at_time AND currency = 'RUB'
+    ) THEN
+        RAISE EXCEPTION 'Расхождение повторной оплаты';
+    END IF;
+    IF o.status <> 'paying' THEN RETURN o.status; END IF;
+    -- Для missing важен момент проверки у провайдера, для paid — момент списания.
+    IF outcome IN ('closed','refunded') OR (outcome='missing' AND at_time>=o.reserved_until) THEN
+        UPDATE ticket_order SET status='expired' WHERE id=oid;
+        RETURN 'expired';
+    END IF;
+    IF outcome IS DISTINCT FROM 'paid' THEN RETURN 'paying'; END IF;
+    IF total IS DISTINCT FROM o.quantity * o.agreed_price
+       OR currency IS DISTINCT FROM 'RUB'
+       OR at_time IS NULL OR at_time >= o.reserved_until
+       OR coalesce(btrim(pid), '') = '' THEN
+        RAISE EXCEPTION 'Расхождение данных оплаты';
+    END IF;
+
+    INSERT INTO payment(order_id,provider_payment_id,amount,paid_at) VALUES(oid,pid,total,at_time);
+    INSERT INTO ticket(order_id) SELECT oid FROM generate_series(1,o.quantity);
+    UPDATE ticket_order SET status='paid' WHERE id=oid;
+    RETURN 'paid';
+END $$;

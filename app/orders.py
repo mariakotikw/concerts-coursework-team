@@ -57,3 +57,32 @@ def detail(token: str):
     return row
 
 
+def begin_payment(oid):
+    # Заканчиваем транзакцию до сетевого запроса к провайдеру.
+    with connect() as db:
+        return db.execute("SELECT * FROM begin_payment(%s)", (oid,)).fetchone()
+
+
+def pending_orders():
+    with connect() as db:
+        return [
+            r["id"]
+            for r in db.execute("SELECT id FROM ticket_order WHERE status='paying'")
+        ]
+
+
+def settle(oid, result):
+    if result["order_id"] != oid:
+        raise HTTPException(409, "Номер заказа не совпал")
+    with connect() as db:
+        return db.execute(
+            "SELECT settle(%s,%s,%s,%s,%s,%s) AS status",
+            (
+                oid,
+                result["outcome"],
+                result.get("pid"),
+                result.get("amount"),
+                result.get("currency"),
+                result.get("checked_at" if result["outcome"] == "missing" else "paid_at"),
+            ),
+        ).fetchone()

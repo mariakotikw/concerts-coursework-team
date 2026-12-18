@@ -1,0 +1,8 @@
+.env
+__pycache__/
+*.pyc
+.local/
+measurements/
+*.dump
+*.sqlite
+/response-times.csv
